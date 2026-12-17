@@ -1,39 +1,59 @@
-name: Deploy to Pages
+name: Sync game and deploy to Pages
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - index.html
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch single-file game
+        run: |
+          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/YRW1ivnTB9" -o index.html.new
+          ls -l index.html.new
+      - name: Commit into repo if changed
+        run: |
+          if [ -f index.html ] && cmp -s index.html.new index.html; then
+            echo "unchanged"; exit 0
+          fi
+          mv index.html.new index.html
+          git config user.name "halaowu-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add index.html
+          git commit -m "chore: sync game build [skip ci]"
+          git push
+
   deploy:
+    needs: sync
+    continue-on-error: true
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: url-placeholder
     steps:
-      - name: Fetch single-file game
-        run: |
-          mkdir -p site
-          curl -fsSL --retry 3 "https://aka.doubaocdn.com/s/YRW1ivnTB9" -o site/index.html
-          ls -l site/index.html
+      - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Setup Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: .
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
